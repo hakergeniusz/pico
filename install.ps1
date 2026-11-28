@@ -44,7 +44,7 @@ function Get-Remote {
 
 switch ($env:PROCESSOR_ARCHITECTURE) {
     "AMD64" { $Target = "x86_64-pc-windows-msvc" }
-    "ARM64" { throw "pico does not publish a Windows ARM64 build yet" }
+    "ARM64" { $Target = "aarch64-pc-windows-msvc" }
     default { throw "unsupported Windows architecture: $env:PROCESSOR_ARCHITECTURE" }
 }
 

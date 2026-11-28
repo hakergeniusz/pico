@@ -49,8 +49,8 @@ A tagged release (`v*`) is built by `.github/workflows/release.yml` and contains
 
 | Artifact | Targets |
 |---|---|
-| standalone `.tar.gz` + `.sha256` | Linux x86_64, aarch64, riscv64; macOS x86_64, arm64; FreeBSD arm64 |
-| standalone `.zip` + `.sha256` | Windows x86_64 |
+| standalone `.tar.gz` + `.sha256` | Linux x86_64, aarch64, riscv64; macOS x86_64, arm64; FreeBSD x86_64, aarch64, riscv64 |
+| standalone `.zip` + `.sha256` | Windows x86_64, ARM64 |
 | Debian `.deb` | amd64, arm64, riscv64 |
 | Fedora `.rpm` | x86_64, aarch64, riscv64 |
 | Arch `.pkg.tar.zst` | x86_64, aarch64, riscv64 |
