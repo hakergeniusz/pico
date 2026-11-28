@@ -43,6 +43,17 @@ Pass `-Version`, `-InstallDir`, `-BaseUrl`, or `-Token` (environment variables
 `PICO_VERSION`, `PICO_INSTALL_DIR`, `PICO_BASE_URL`, `PICO_TOKEN` also work).
 It verifies the SHA-256 checksum before extracting the zip.
 
+Native package one-liners are also hosted on the website:
+
+```sh
+curl -fsSL https://hakergeniusz.github.io/pico/install-deb.sh | sh  # Debian/Ubuntu
+curl -fsSL https://hakergeniusz.github.io/pico/install-rpm.sh | sh  # Fedora/RHEL
+curl -fsSL https://hakergeniusz.github.io/pico/install-arch.sh | sh # Arch
+```
+
+They download the matching package and checksum from the latest release, verify
+it, then call `apt`, `dnf`, or `pacman`.
+
 ## Packages and release assets
 
 A tagged release (`v*`) is built by `.github/workflows/release.yml` and contains:
