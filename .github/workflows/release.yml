@@ -94,7 +94,8 @@ jobs:
       - name: Build
         run: |
           if [ "${{ matrix.target }}" = "riscv64gc-unknown-freebsd" ]; then
-            cargo +nightly zigbuild -Zbuild-std=std,panic_abort --release --target "${{ matrix.target }}"
+            CARGO_ZIGBUILD_TARGET_riscv64gc_unknown_freebsd=riscv64-freebsd \
+              cargo +nightly zigbuild -Zbuild-std=std,panic_abort --release --target "${{ matrix.target }}"
           else
             cargo zigbuild --release --target "${{ matrix.target }}"
           fi
@@ -126,7 +127,7 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}".TrimStart("v")
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { $version = "0.2.2" }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { $version = "0.2.3" }
           $target = "${{ matrix.target }}"
           $name = "pico-$version-$target"
           New-Item -ItemType Directory -Path "dist/$name" -Force | Out-Null
