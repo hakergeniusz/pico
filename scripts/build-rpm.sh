@@ -49,6 +49,8 @@ cp README.md LICENSE "$root/pico-$version/"
 (cd "$root" && tar -czf "SOURCES/pico-$version.tar.gz" "pico-$version")
 
 cat > "$root/SPECS/pico.spec" <<EOF
+%global debug_package %{nil}
+
 Name:           pico
 Version:        $version
 Release:        1%{?dist}
