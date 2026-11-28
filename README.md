@@ -55,6 +55,10 @@ A tagged release (`v*`) is built by `.github/workflows/release.yml` and contains
 | Fedora `.rpm` | x86_64, aarch64, riscv64 |
 | Arch `.pkg.tar.zst` | x86_64, aarch64, riscv64 |
 
+FreeBSD riscv64 is best-effort: Rust stable no longer ships `std` for
+`riscv64gc-unknown-freebsd` and Zig does not recognize that triple, so that job
+is allowed to fail without blocking the other assets.
+
 Local builders live in `scripts/`: `build-standalone.sh`, `build-deb.sh`
 (needs `dpkg-deb`), `build-rpm.sh` (needs `rpmbuild`), and `build-arch.sh`
 (needs `tar --zstd`). An Arch `PKGBUILD` template is in `packaging/arch/`.

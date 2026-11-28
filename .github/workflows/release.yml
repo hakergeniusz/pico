@@ -69,6 +69,10 @@ jobs:
 
   freebsd:
     runs-on: ubuntu-latest
+    # Rust stable no longer ships std for riscv64gc-unknown-freebsd and Zig
+    # does not recognize that triple. Keep it best-effort so it cannot block
+    # the release of the other platforms.
+    continue-on-error: ${{ matrix.target == 'riscv64gc-unknown-freebsd' }}
     strategy:
       fail-fast: false
       matrix:
@@ -127,7 +131,7 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}".TrimStart("v")
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { $version = "0.2.3" }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { $version = "0.2.4" }
           $target = "${{ matrix.target }}"
           $name = "pico-$version-$target"
           New-Item -ItemType Directory -Path "dist/$name" -Force | Out-Null
