@@ -100,6 +100,7 @@ Targets other than Linux x86_64 are built in CI only and are not locally tested.
 | Click/drag the right scrollbar | jump to a position in the file |
 | Click a line number | highlight the entire line |
 | Drag across text | select a range of characters |
+| Ctrl+A | select the whole buffer |
 | Ctrl+C | copy the selection |
 | Ctrl+V | paste from the editor's internal clipboard |
 | Left / Right / Home / End (in prompt) | move the input cursor |

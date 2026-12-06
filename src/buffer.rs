@@ -19,7 +19,6 @@ pub struct Buffer {
     pub lines: Vec<Vec<char>>,
     pub path: Option<PathBuf>,
     pub dirty: bool,
-    pub trailing_newline: bool,
 }
 
 impl Buffer {
@@ -28,7 +27,6 @@ impl Buffer {
             lines: vec![Vec::new()],
             path: None,
             dirty: false,
-            trailing_newline: false,
         }
     }
 
@@ -40,22 +38,16 @@ impl Buffer {
     }
 
     pub fn from_text(text: String, path: PathBuf) -> Self {
-        let trailing_newline = text.ends_with('\n');
-        let mut lines: Vec<Vec<char>> = text
+        // A trailing newline is a real, editable empty final line. Joining the
+        // lines with '\n' then reproduces the original text exactly.
+        let lines: Vec<Vec<char>> = text
             .split('\n')
             .map(|line| line.chars().collect())
             .collect();
-        if trailing_newline {
-            lines.pop();
-        }
-        if lines.is_empty() {
-            lines.push(Vec::new());
-        }
         Self {
             lines,
             path: Some(path),
             dirty: false,
-            trailing_newline,
         }
     }
 
@@ -71,8 +63,10 @@ impl Buffer {
         let path = self.path.clone().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "no file path to save to")
         })?;
-        if self.lines.len() > 1 || self.lines.first().is_some_and(|line| !line.is_empty()) {
-            self.trailing_newline = true;
+        let empty_file =
+            self.lines.first().is_some_and(|line| line.is_empty()) && self.lines.len() == 1;
+        if !empty_file && self.lines.last().is_some_and(|line| !line.is_empty()) {
+            self.lines.push(Vec::new());
         }
         fs::write(path, self.as_text())?;
         self.dirty = false;
@@ -87,14 +81,11 @@ impl Buffer {
             }
             text.extend(line);
         }
-        if self.trailing_newline {
-            text.push('\n');
-        }
         text
     }
 
     pub fn visible_lines(&self) -> usize {
-        self.lines.len() + usize::from(self.trailing_newline)
+        self.lines.len()
     }
 
     pub fn line_len(&self, row: usize) -> usize {
@@ -306,8 +297,7 @@ mod tests {
         ));
         std::fs::write(&path, "hello\nworld\n").unwrap();
         let mut buffer = Buffer::open(path.clone()).unwrap();
-        assert_eq!(buffer.lines.len(), 2);
-        assert!(buffer.trailing_newline);
+        assert_eq!(buffer.lines.len(), 3);
         buffer.insert_char(1, 5, '!');
         buffer.save().unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello\nworld!\n");

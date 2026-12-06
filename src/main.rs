@@ -185,7 +185,11 @@ impl App {
             .map(|(a, b)| if a <= b { (a, b) } else { (b, a) })
     }
 
-    fn selection_for_row(&self, row: usize, line_len: usize) -> Option<(usize, usize)> {
+    /// Cells of `row` covered by the selection, plus whether the line break
+    /// after it is covered too. A selection that continues on a later row
+    /// includes this row's newline, which keeps empty rows (the first line of
+    /// a file starting with a blank, the trailing-newline line, ...) visible.
+    fn selection_for_row(&self, row: usize, line_len: usize) -> Option<(usize, usize, bool)> {
         let (start, end) = self.normalized_selection()?;
         if row < start.row || row > end.row {
             return None;
@@ -200,7 +204,8 @@ impl App {
         } else {
             line_len
         };
-        (from < to).then_some((from, to))
+        let newline = row < end.row;
+        (from < to || newline).then_some((from, to, newline))
     }
 
     fn clear_selection(&mut self) {
@@ -587,6 +592,17 @@ impl App {
         self.message = format!("scroll {}", self.scroll + 1);
     }
 
+    fn line_head(&self, row: usize, in_gutter: bool, pos: Pos) -> Pos {
+        if !in_gutter {
+            return pos;
+        }
+        if row + 1 < self.buffer.lines.len() {
+            Pos::new(row + 1, 0)
+        } else {
+            Pos::new(row, self.buffer.line_len(row))
+        }
+    }
+
     fn handle_mouse(&mut self, mouse: MouseEvent) {
         match mouse.kind {
             MouseEventKind::ScrollUp => {
@@ -638,10 +654,7 @@ impl App {
             return;
         }
 
-        let row = self.scroll + view_row;
-        if row >= self.buffer.lines.len() {
-            return;
-        }
+        let row = (self.scroll + view_row).min(self.buffer.lines.len() - 1);
         let pos = if in_gutter {
             Pos::new(row, 0)
         } else {
@@ -652,11 +665,7 @@ impl App {
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.scrollbar_dragging = false;
-                let head = if in_gutter {
-                    Pos::new(row + 1, 0)
-                } else {
-                    pos
-                };
+                let head = self.line_head(row, in_gutter, pos);
                 self.selection = Some((pos, head));
                 self.row = row;
                 self.col = pos.col;
@@ -664,11 +673,7 @@ impl App {
             }
             MouseEventKind::Drag(MouseButton::Left) => {
                 if let Some((anchor, _)) = self.selection {
-                    let head = if in_gutter {
-                        Pos::new(row + 1, 0)
-                    } else {
-                        pos
-                    };
+                    let head = self.line_head(row, in_gutter, pos);
                     self.selection = Some((anchor, head));
                     self.row = pos.row;
                     self.col = pos.col;
@@ -718,6 +723,12 @@ impl App {
                     self.message = "nothing to undo".to_string();
                 }
                 self.clear_selection();
+            }
+            (KeyCode::Char('a'), true) => {
+                let last = self.buffer.lines.len() - 1;
+                let end = Pos::new(last, self.buffer.line_len(last));
+                self.selection = Some((Pos::new(0, 0), end));
+                self.announce_selection();
             }
             (KeyCode::Char('c'), true) => self.copy_selection(),
             (KeyCode::Char('v'), true) => self.paste(),
@@ -856,17 +867,20 @@ impl App {
 fn highlighted(
     line: &[char],
     styles: &[Style],
-    selection: Option<(usize, usize)>,
+    selection: Option<(usize, usize, bool)>,
     matches: &[(usize, usize, bool)],
 ) -> Line<'static> {
     let len = line.len();
-    if len == 0 {
+    let (from, to, newline) = match selection {
+        Some((start, end, newline)) => {
+            let start = start.min(len);
+            (start, end.min(len).max(start), newline)
+        }
+        None => (len, len, false),
+    };
+    if len == 0 && !newline {
         return Line::from(String::new());
     }
-    let (from, to) = match selection {
-        Some((start, end)) => (start.min(len), end.min(len).max(start.min(len))),
-        None => (len, len),
-    };
 
     let style_at = |index: usize| {
         let base = styles.get(index).copied().unwrap_or_default();
@@ -905,6 +919,12 @@ fn highlighted(
         line[start..len].iter().collect::<String>(),
         current,
     ));
+    if newline {
+        spans.push(Span::styled(
+            " ",
+            Style::default().add_modifier(Modifier::REVERSED),
+        ));
+    }
     Line::from(spans)
 }
 
@@ -951,7 +971,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
         .collect();
 
     let ext = syntax::extension(app.buffer.path.as_deref());
-    let mut text_lines: Vec<Line> = app
+    let text_lines: Vec<Line> = app
         .buffer
         .lines
         .iter()
@@ -988,18 +1008,19 @@ fn draw(frame: &mut Frame, app: &mut App) {
                     ))
                 })
                 .collect();
-            let selection = app.selection_for_row(row, line.len()).map(|(from, to)| {
-                (
-                    from.saturating_sub(hscroll).min(width),
-                    to.saturating_sub(hscroll).min(width),
-                )
-            });
+            let selection = app
+                .selection_for_row(row, line.len())
+                .map(|(from, to, newline)| {
+                    let newline = newline && line.len().saturating_sub(hscroll) < width;
+                    (
+                        from.saturating_sub(hscroll).min(width),
+                        to.saturating_sub(hscroll).min(width),
+                        newline,
+                    )
+                });
             highlighted(&shown, &shown_styles, selection, &row_matches)
         })
         .collect();
-    if app.buffer.trailing_newline && text_lines.len() < visible {
-        text_lines.push(Line::from(String::new()));
-    }
 
     let track = scrollbar_area.height as usize;
     let (thumb_start, thumb_size) = thumb_bounds(total_lines, visible, app.scroll, track);
@@ -1126,9 +1147,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        closing_pair, is_closing, next_word_col, previous_word_col, thumb_bounds, App, Buffer,
-        Prompt, PromptAction,
+        closing_pair, draw, is_closing, next_word_col, previous_word_col, thumb_bounds, App, Buffer,
+        Pos, Prompt, PromptAction,
     };
+    use crossterm::event::{
+        KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
+    use ratatui::backend::TestBackend;
+    use ratatui::layout::Rect;
+    use ratatui::Terminal;
     use std::path::PathBuf;
 
     #[test]
@@ -1203,6 +1230,203 @@ mod tests {
         assert_eq!(thumb_bounds(20, 9, 11, 9), (4, 4));
         assert_eq!(thumb_bounds(5, 9, 0, 9), (0, 9));
         assert_eq!(thumb_bounds(20, 0, 0, 9), (0, 0));
+    }
+
+    #[test]
+    fn down_arrow_reaches_the_final_line_after_a_trailing_newline() {
+        let mut app = App::new(Buffer::from_text(
+            "one\ntwo\n".to_string(),
+            PathBuf::from("x.txt"),
+        ));
+        assert_eq!(app.buffer.visible_lines(), 3);
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), 10);
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), 10);
+        assert_eq!(app.row, 2, "Down must reach the last visible line");
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), 10);
+        assert_eq!(app.row, 2, "Down must stop at the last visible line");
+        app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE), 10);
+        assert_eq!(app.row, 1, "Up must leave the last visible line");
+    }
+
+    #[test]
+    fn mouse_click_reaches_the_final_line_after_a_trailing_newline() {
+        let mut app = App::new(Buffer::from_text(
+            "one\ntwo\n".to_string(),
+            PathBuf::from("x.txt"),
+        ));
+        app.editor_area = Rect::new(0, 0, 20, 10);
+        app.gutter_width = 2;
+        app.scrollbar_area = Rect::new(19, 0, 1, 10);
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 2,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.handle_mouse(click);
+        assert_eq!(
+            (app.row, app.col),
+            (2, 0),
+            "click must land on the last line"
+        );
+    }
+
+    #[test]
+    fn ctrl_arrows_jump_words_on_every_line() {
+        let mut app = App::new(Buffer::from_text(
+            "one two\nthree four\n".to_string(),
+            PathBuf::from("x.txt"),
+        ));
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), 10);
+        app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::CONTROL), 10);
+        assert_eq!(app.col, 5, "Ctrl+Right must jump to the next word");
+        app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL), 10);
+        assert_eq!(app.col, 0, "Ctrl+Left must jump to the previous word");
+    }
+
+    #[test]
+    fn typing_and_backspace_on_the_final_line_edit_the_trailing_newline() {
+        let mut app = App::new(Buffer::from_text(
+            "one\n".to_string(),
+            PathBuf::from("x.txt"),
+        ));
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), 10);
+        app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE), 10);
+        assert_eq!(app.buffer.as_text(), "one\nx");
+        app.handle_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE), 10);
+        assert_eq!(app.buffer.as_text(), "one\n");
+    }
+
+    #[test]
+    fn final_line_renders_in_gutter_and_text_area() {
+        let mut app = App::new(Buffer::from_text(
+            "one\ntwo\n".to_string(),
+            PathBuf::from("x.txt"),
+        ));
+        let backend = TestBackend::new(30, 6);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        let buf = terminal.backend().buffer();
+        assert_eq!(
+            buf.cell((0, 2)).expect("cell").symbol().trim(),
+            "3",
+            "gutter shows final line number"
+        );
+        assert_eq!(
+            buf.cell((2, 2)).expect("cell").symbol(),
+            " ",
+            "final line is an ordinary empty line"
+        );
+    }
+
+    fn dump_selection(app: &mut App, width: u16, height: u16) -> Vec<String> {
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, app)).unwrap();
+        let buf = terminal.backend().buffer();
+        (0..height)
+            .map(|y| {
+                (0..width)
+                    .map(|x| {
+                        let cell = buf.cell((x, y)).expect("cell");
+                        let reversed = cell
+                            .style()
+                            .add_modifier
+                            .contains(ratatui::style::Modifier::REVERSED);
+                        if reversed {
+                            '#'
+                        } else if cell.symbol() == " " || cell.symbol().is_empty() {
+                            '.'
+                        } else {
+                            cell.symbol().chars().next().unwrap_or('.')
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn selection_highlights_newlines_and_empty_lines() {
+        let mut app = App::new(Buffer::from_text(
+            "aa\n\nbb\n".to_string(),
+            PathBuf::from("x.txt"),
+        ));
+        app.selection = Some((Pos::new(0, 0), Pos::new(2, 0)));
+        let rows = dump_selection(&mut app, 12, 6);
+        assert!(
+            rows[0].starts_with("1.###"),
+            "first line and its newline highlight: {:?}",
+            rows[0]
+        );
+        assert!(
+            rows[1].starts_with("2.#"),
+            "empty line inside the selection highlights its newline: {:?}",
+            rows[1]
+        );
+        assert!(
+            !rows[2].contains('#'),
+            "the exclusive end of the selection stays unhighlighted: {:?}",
+            rows[2]
+        );
+    }
+
+    #[test]
+    fn reverse_selection_highlights_the_last_line_before_the_anchor() {
+        let mut app = App::new(Buffer::from_text(
+            "aa\n\nbb\n".to_string(),
+            PathBuf::from("x.txt"),
+        ));
+        app.selection = Some((Pos::new(3, 0), Pos::new(0, 1)));
+        let rows = dump_selection(&mut app, 12, 6);
+        assert!(
+            rows[0].starts_with("1.a##"),
+            "first line highlights from the head column through the newline: {:?}",
+            rows[0]
+        );
+        assert!(
+            rows[1].starts_with("2.#"),
+            "empty line highlights: {:?}",
+            rows[1]
+        );
+        assert!(
+            rows[2].starts_with("3.###"),
+            "last content line highlights including its newline: {:?}",
+            rows[2]
+        );
+        assert!(!rows[3].contains('#'), "anchor row stays unhighlighted");
+    }
+
+    #[test]
+    fn ctrl_a_selects_the_whole_buffer() {
+        let mut app = App::new(Buffer::from_text(
+            "one\ntwo\n".to_string(),
+            PathBuf::from("x.txt"),
+        ));
+        app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL), 10);
+        let (start, end) = app.normalized_selection().expect("selection");
+        assert_eq!(start, Pos::new(0, 0));
+        assert_eq!(end, Pos::new(2, 0));
+        assert_eq!(app.buffer.selected_text(start, end), "one\ntwo\n");
+    }
+
+    #[test]
+    fn click_below_the_text_moves_to_the_last_line() {
+        let mut app = App::new(Buffer::from_text(
+            "one\ntwo\n".to_string(),
+            PathBuf::from("x.txt"),
+        ));
+        app.editor_area = Rect::new(0, 0, 20, 10);
+        app.gutter_width = 2;
+        app.scrollbar_area = Rect::new(19, 0, 1, 10);
+        app.handle_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 5,
+            row: 8,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert_eq!(app.row, 2, "click below the text lands on the last line");
+        assert_eq!(app.col, 0, "column clamps to the last line length");
     }
 
     #[test]
